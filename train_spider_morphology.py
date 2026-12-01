@@ -42,13 +42,29 @@ LEVEL_NAMES = ["L3/L4", "L4/L5", "L5/S1"]
 
 
 # ------------------------------------------------------------------ data download ----------
-def fetch(url, dest):
+def fetch(url, dest, retries=3):
+    """Download url -> dest. Re-downloads if an existing .zip is damaged; writes to a .part file first so an
+    interrupted download is never mistaken for a finished one; retries on errors (e.g. server error pages)."""
     dest = Path(dest)
+    is_zip = dest.suffix == ".zip"
     if dest.exists() and dest.stat().st_size > 0:
-        return
+        if not is_zip or zipfile.is_zipfile(dest):
+            return
+        print("existing file is not a valid zip, re-downloading:", dest); dest.unlink()
     dest.parent.mkdir(parents=True, exist_ok=True)
-    print("downloading", url, "->", dest)
-    urllib.request.urlretrieve(url, dest)
+    tmp = dest.with_name(dest.name + ".part")
+    for attempt in range(1, retries + 1):
+        try:
+            print(f"downloading {url} -> {dest} (attempt {attempt})")
+            urllib.request.urlretrieve(url, tmp)
+            if is_zip and not zipfile.is_zipfile(tmp):
+                raise IOError("downloaded file is not a valid zip (the server may have sent an error page)")
+            tmp.replace(dest); return
+        except Exception as e:
+            print("  failed:", type(e).__name__, e)
+            if tmp.exists(): tmp.unlink()
+            if attempt < retries: time.sleep(10 * attempt)
+    raise RuntimeError(f"could not download {url} after {retries} attempts; try again later")
 
 
 def download(data_dir, which):
@@ -57,11 +73,12 @@ def download(data_dir, which):
     fetch(ZENODO.format("overview.csv"), data_dir / "overview.csv")
     img_dir = data_dir / "images"
     if which == "all":
+        if img_dir.exists() and len(list(img_dir.glob("*.mha"))) >= 440:
+            print("images already extracted, skipping download"); return
         zpath = data_dir / "images.zip"
         fetch(ZENODO.format("images.zip"), zpath)          # ~3.7 GB
-        if not img_dir.exists() or not any(img_dir.glob("*.mha")):
-            with zipfile.ZipFile(zpath) as z:
-                z.extractall(data_dir)
+        with zipfile.ZipFile(zpath) as z:
+            z.extractall(data_dir)
         return
     n = int(which)                                          # small subset via HTTP range requests
     from remotezip import RemoteZip                         # pip install remotezip
