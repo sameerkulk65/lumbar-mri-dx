@@ -13,6 +13,7 @@ Masks: SPIDER discs are numbered from the bottom: 201 = L5/S1, 202 = L4/L5, 203 
 Split: SPIDER's own training / validation assignment, by PATIENT (T1 and T2 of one patient never straddle).
 
 Usage (Colab GPU):   python spider_disc_crops.py --download all --epochs 25
+CPU-only (slow but possible): python spider_disc_crops.py --download all --epochs 12 --center-only --series t2
 Quick local check:   python spider_disc_crops.py --synthetic-test        (no downloads)
 Resume after a Colab disconnect: add  --resume <out>_last.pt
 """
@@ -145,6 +146,8 @@ def main():
     ap.add_argument("--out", default="outputs/checkpoints/disc_crop_model.pt")
     ap.add_argument("--copy-to", default=None); ap.add_argument("--push-branch", default=None)
     ap.add_argument("--resume", default=None)
+    ap.add_argument("--center-only", action="store_true", help="train on the best slice of each disc only (3x less data per epoch; for CPU)")
+    ap.add_argument("--series", default="both", choices=["both", "t1", "t2"], help="use only T1 or only T2 scans (t2 halves the data; disc degeneration is T2-defined)")
     ap.add_argument("--synthetic-test", action="store_true")
     ap.add_argument("--seed", type=int, default=42)
     a = ap.parse_args()
@@ -163,7 +166,9 @@ def main():
         else:
             rows = build_crop_table(data_dir); pickle.dump(rows, open(cache, "wb"))
         pretrained = True; epochs = a.epochs
-    tr = [r for r in rows if r["subset"] == "training"]; va = [r for r in rows if r["subset"] == "validation"]
+    if a.series != "both": rows = [r for r in rows if r["series"] == a.series]
+    tr = [r for r in rows if r["subset"] == "training" and (r["off"] == 0 or not a.center_only)]
+    va = [r for r in rows if r["subset"] == "validation"]
     assert tr and va and not ({r["patient"] for r in tr} & {r["patient"] for r in va}), "bad split"
     dtr, dva = Crops(tr, True), Crops(va, False)
     print(f"train crops {len(dtr)} (patients {len({r['patient'] for r in tr})}) | val discs {len(dva)} (patients {len({r['patient'] for r in va})})")
