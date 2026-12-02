@@ -27,6 +27,7 @@ import torch
 import torch.nn as nn
 
 sys.path.insert(0, ".")
+from src.disc_pipeline import crop_from_slice  # noqa: E402
 from train_spider_morphology import Saver, fetch, ZENODO, download as download_images  # noqa: E402
 
 FLAGS = ["Herniation", "Narrowing (thinning)", "Bulging", "Degenerated (Pfirrmann>=3)"]
@@ -50,16 +51,8 @@ def disc_crops(img, msk, side_mult=2.2, size=SIZE):
             si = s + off
             if not (0 <= si < img.shape[ax]) or area[si] < 10: continue
             sl, sm = np.take(img, si, axis=ax).astype(np.float32), np.take(m, si, axis=ax)
-            ys, xs = np.nonzero(sm)
-            cy, cx = ys.mean(), xs.mean()
-            side = max(int(max(np.ptp(ys) + 1, np.ptp(xs) + 1) * side_mult), 40)
-            pad = side
-            slp = np.pad(sl, pad, mode="constant", constant_values=float(sl.min()))
-            y0, x0 = int(cy - side / 2) + pad, int(cx - side / 2) + pad
-            crop = slp[y0:y0 + side, x0:x0 + side]
-            lo, hi = np.percentile(crop, 1), np.percentile(crop, 99.5)
-            crop = (np.clip((crop - lo) / (hi - lo + 1e-6), 0, 1) * 255).astype(np.uint8)
-            out.append((v - 200, off, cv2.resize(crop, (size, size))))
+            res = crop_from_slice(sl, sm, side_mult, size)
+            if res is not None: out.append((v - 200, off, res[0]))
     return out
 
 

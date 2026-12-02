@@ -157,6 +157,17 @@ def load_xai_model():
     return model
 
 
+@st.cache_resource(show_spinner="Loading per-disc models...")
+def load_disc_pipeline():
+    """Experimental per-disc analysis. Returns None when the three exported files are missing."""
+    seg, cls = Path("outputs/exports/disc_seg.pt"), Path("outputs/exports/disc_cls.pt")
+    cfg = Path("outputs/exports/disc_pipeline_config.json")
+    if not (seg.exists() and cls.exists()):
+        return None
+    from src.disc_pipeline import DiscPipeline
+    return DiscPipeline(str(seg), str(cls), str(cfg))
+
+
 # ── IMAGE HELPERS
 def load_uploaded_image(uploaded_file):
     file_bytes = np.frombuffer(uploaded_file.read(), np.uint8)
@@ -241,6 +252,9 @@ with st.sidebar:
     run_morphology = st.checkbox("Disc morphology", value=True,
                                   help="Normal/Degenerated/Bulging/Herniated/Thinning/Osteophyte "
                                        "for L3/L4, L4/L5 (lumbar) and L5/S1 (sacral).")
+    run_discs = st.checkbox("Per-disc analysis (experimental)", value=True,
+                            help="Finds each disc, crops it and grades Herniation / Thinning / Bulging / "
+                                 "Degeneration. Needs the exported per-disc models (see README / report).")
     run_gradcam = st.checkbox("GradCAM++ heatmap", value=True)
     run_uncertainty = st.checkbox("Uncertainty analysis", value=True)
     mc_passes = st.slider("MC-Dropout passes", 5, 30, 5,
@@ -429,6 +443,39 @@ if uploaded is not None:
                         "one answer out of the six options. It reflects how sure the "
                         "model felt, not a measured severity or a guarantee of correctness."
                     )
+
+        # PER-DISC ANALYSIS (experimental)
+        if run_discs:
+            st.divider()
+            section_header("🔬", "Per-disc findings (experimental)", "teal")
+            disc_pipe = load_disc_pipeline()
+            if disc_pipe is None:
+                st.info("Per-disc models are not installed (expected outputs/exports/disc_seg.pt, disc_cls.pt). "
+                        "Train them with train_disc_segmenter.py and spider_disc_crops.py, then run export_disc_pipeline.py.")
+            else:
+                from src.disc_pipeline import overlay_image, findings_table
+                with st.spinner("Finding and grading discs..."):
+                    disc_res = disc_pipe.analyze(img_rgb[:, :, 0])
+                if not disc_res["discs"]:
+                    st.warning("No discs were found. This works on upright sagittal slices that show the lower lumbar spine.")
+                else:
+                    c1, c2 = st.columns([1, 2])
+                    c1.image(overlay_image(disc_res), caption="Detected discs", use_container_width=True)
+                    c2.dataframe(findings_table(disc_res), use_container_width=True)
+                    if len(disc_res["discs"]) < 3:
+                        st.warning("Fewer than 3 discs found: levels are counted from the bottom of the image, "
+                                   "so they may be wrong if L5/S1 is not visible.")
+                with st.expander("What does this mean?"):
+                    st.markdown(
+                        "Each disc is found automatically, cropped and graded on its own for four independent "
+                        "findings: **Herniation**, **Narrowing (thinning)**, **Bulging** and **Degeneration** "
+                        "(Pfirrmann grade 3 or higher). The percentage is the model's score for that finding; an arrow "
+                        "means it passed the decision threshold. **Summary** picks one label by priority "
+                        "(Herniated, Thinning, Bulging, Degenerated, Normal).\n\n"
+                        "Levels are assigned by **counting discs from the bottom of the image** (first = L5/S1), which "
+                        "is only right if the slice is upright and L5/S1 is visible. Trained on SPIDER (expert-graded "
+                        "gradings, 177 training patients); tested only on 39 other SPIDER patients from the same "
+                        "hospitals. Herniation is the weakest finding. Research prototype, not for clinical use.")
 
         # GRADCAM
         if run_gradcam:

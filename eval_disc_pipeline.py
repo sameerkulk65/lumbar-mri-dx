@@ -1,0 +1,133 @@
+"""
+End-to-end evaluation of the per-disc pipeline on SPIDER VALIDATION patients (never used for training).
+
+For every validation T1/T2 series we pick ONE slice (as a user would upload one image), run the full chain
+(disc finder -> crops -> classifier) and compare with SPIDER's expert gradings. Two slice choices are tested:
+  best    : slice with the largest disc area (an easy, well-chosen slice)
+  central : the middle slice of the stack (what a casual mid-sagittal upload looks like)
+
+Reported:
+  * how often the disc finder finds the same number of discs as the ground truth, and how often the
+    first disc found really is L5/S1 (levels are assigned by counting from the bottom);
+  * per-flag AUC of the full pipeline vs an ORACLE that classifies ground-truth crops (isolates the disc finder's cost);
+  * decision thresholds per flag. They are chosen on one half of the validation patients and the precision /
+    recall at those thresholds are measured on the OTHER half. The saved config uses thresholds fitted on all of them.
+
+Usage (Colab):  python eval_disc_pipeline.py --seg outputs/checkpoints/disc_seg_model.pt --cls outputs/checkpoints/disc_crop_model.pt
+"""
+import argparse, json, os, sys, tempfile, zipfile
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pandas as pd
+import torch
+
+sys.path.insert(0, ".")
+from src.disc_pipeline import (DiscPipeline, FLAGS, SEG_SIZE, crop_from_slice, disc_components, norm_tensor, to_uint8)  # noqa: E402
+
+
+def auc(y, p):
+    from sklearn.metrics import roc_auc_score
+    y = np.asarray(y); return float(roc_auc_score(y, p)) if len(set(y.tolist())) == 2 else None
+
+
+def best_threshold(y, p):
+    from sklearn.metrics import f1_score
+    ts = np.linspace(0.05, 0.95, 19); f = [f1_score(y, np.asarray(p) >= t, zero_division=0) for t in ts]
+    return float(ts[int(np.argmax(f))])
+
+
+def prf(y, p, t):
+    from sklearn.metrics import precision_score, recall_score
+    pred = np.asarray(p) >= t
+    return dict(precision=float(precision_score(y, pred, zero_division=0)), recall=float(recall_score(y, pred, zero_division=0)),
+                predicted_positive_rate=float(pred.mean()), prevalence=float(np.mean(y)))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--data-dir", default="data/spider"); ap.add_argument("--seg", required=True); ap.add_argument("--cls", required=True)
+    ap.add_argument("--out", default="outputs/checkpoints/disc_pipeline_report.json")
+    ap.add_argument("--config-out", default="outputs/checkpoints/disc_pipeline_config.json")
+    a = ap.parse_args()
+    import SimpleITK as sitk
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    pipe = DiscPipeline(a.seg, a.cls, None, device=dev)
+    D = Path(a.data_dir)
+    g = pd.read_csv(D / "radiological_gradings.csv"); g["deg"] = (g["Pfirrman grade"] >= 3).astype(int)
+    grade = {(int(r.Patient), int(r["IVD label"])): [int(r["Disc herniation"]), int(r["Disc narrowing"]), int(r["Disc bulging"]), int(r.deg)] for _, r in g.iterrows()}
+    ov = pd.read_csv(D / "overview.csv"); mz = zipfile.ZipFile(D / "masks.zip")
+    mnames = {Path(n).stem: n for n in mz.namelist() if n.endswith(".mha")}
+    rec = {"best": [], "central": []}; stats = {m: dict(n=0, count_match=0, l5s1_first=0, both=0) for m in rec}
+
+    @torch.no_grad()
+    def oracle(base, gt_masks):
+        out = []
+        for m in gt_masks:
+            c, _ = crop_from_slice(base, m)
+            out.append(torch.sigmoid(pipe.cls(norm_tensor(c)[None].to(dev)))[0].cpu().numpy())
+        return out
+
+    for r in ov[ov.subset == "validation"].itertuples():
+        stem = r.new_file_name
+        if not (stem.endswith("_t1") or stem.endswith("_t2")) or stem not in mnames: continue
+        ip = D / "images" / f"{stem}.mha"
+        if not ip.exists(): continue
+        pid = int(stem.split("_")[0])
+        img = sitk.GetArrayFromImage(sitk.ReadImage(str(ip)))
+        with tempfile.TemporaryDirectory() as td:
+            open(os.path.join(td, "m.mha"), "wb").write(mz.read(mnames[stem])); msk = sitk.GetArrayFromImage(sitk.ReadImage(os.path.join(td, "m.mha")))
+        ax = int(np.argmin(img.shape)); other = tuple(i for i in range(3) if i != ax)
+        area = ((msk >= 201) & (msk <= 225)).sum(axis=other)
+        picks = {"best": int(area.argmax()), "central": img.shape[ax] // 2}
+        for mode, si in picks.items():
+            sl, sm = np.take(img, si, axis=ax), np.take(msk, si, axis=ax)
+            res = pipe.analyze(sl)
+            base = res["image"]
+            pairs = []                                                                  # (ivd value, GT mask), bottom disc first
+            for v in sorted(int(v) for v in np.unique(sm) if 201 <= v <= 225):
+                m0 = cv2.resize((sm == v).astype(np.uint8), (SEG_SIZE, SEG_SIZE), interpolation=cv2.INTER_NEAREST) > 0
+                if m0.sum() >= 100: pairs.append((v, m0))
+            vals, gt_masks = [v for v, _ in pairs], [m0 for _, m0 in pairs]
+            S = stats[mode]; S["n"] += 1
+            match = len(res["discs"]) == len(vals) and len(vals) > 0
+            first = bool(vals) and vals[0] == 201
+            S["count_match"] += match; S["l5s1_first"] += first; S["both"] += (match and first)
+            if not match: continue
+            orc = oracle(base, gt_masks)
+            for d, v, o in zip(res["discs"], vals, orc):
+                y = grade.get((pid, v - 200))
+                if y is None: continue
+                rec[mode].append(dict(patient=pid, y=y, pipe=[d["probs"][f] for f in FLAGS], orc=[float(x) for x in o]))
+    report = {"slices": {m: dict(stats[m], count_match_rate=stats[m]["count_match"] / max(1, stats[m]["n"]),
+                                l5s1_first_rate=stats[m]["l5s1_first"] / max(1, stats[m]["n"]),
+                                usable_rate=stats[m]["both"] / max(1, stats[m]["n"])) for m in stats}, "auc": {}, "threshold_check": {}}
+    for mode, rows in rec.items():
+        if not rows: continue
+        Y = np.array([r["y"] for r in rows]); P = np.array([r["pipe"] for r in rows]); O = np.array([r["orc"] for r in rows])
+        report["auc"][mode] = {"n_discs": len(rows), "flags": {f: dict(pipeline=auc(Y[:, k], P[:, k]), oracle_crops=auc(Y[:, k], O[:, k]), prevalence=float(Y[:, k].mean())) for k, f in enumerate(FLAGS)}}
+    # thresholds: fit on even-id patients, check on odd-id patients (best-slice mode, full pipeline)
+    rows = rec["best"]
+    if rows:
+        Y = np.array([r["y"] for r in rows]); P = np.array([r["pipe"] for r in rows]); pid = np.array([r["patient"] for r in rows])
+        A, B = pid % 2 == 0, pid % 2 == 1; thr_all = {}
+        for k, f in enumerate(FLAGS):
+            thr_all[f] = best_threshold(Y[:, k], P[:, k])
+            if A.sum() and B.sum() and len(set(Y[A, k])) == 2 and len(set(Y[B, k])) == 2:
+                t = best_threshold(Y[A, k], P[A, k]); report["threshold_check"][f] = dict(threshold_fit_on_half_A=t, **prf(Y[B, k], P[B, k], t))
+        cfg = dict(thresholds=thr_all, note="Thresholds maximise F1 on SPIDER validation patients; check 'threshold_check' in the report for honest precision/recall on a held-out half.", flags=FLAGS)
+        json.dump(cfg, open(a.config_out, "w"), indent=1)
+    json.dump(report, open(a.out, "w"), indent=1)
+    print(json.dumps(report["slices"], indent=1))
+    for mode, v in report["auc"].items():
+        print(f"\nAUC ({mode} slice, {v['n_discs']} discs):  flag | full pipeline | oracle GT crops | prevalence")
+        for f, x in v["flags"].items():
+            fmt = lambda z: "  n/a" if z is None else f"{z:5.2f}"
+            print(f"  {f:28s} {fmt(x['pipeline'])}   {fmt(x['oracle_crops'])}   {x['prevalence']:.2f}")
+    print("\nheld-out-half threshold check:"); [print(" ", f, {k: round(x, 2) for k, x in v.items()}) for f, v in report["threshold_check"].items()]
+    print("\nreport:", a.out, "| config:", a.config_out)
+
+
+if __name__ == "__main__":
+    main()
