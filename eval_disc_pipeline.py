@@ -45,6 +45,9 @@ def prf(y, p, t):
                 predicted_positive_rate=float(pred.mean()), prevalence=float(np.mean(y)))
 
 
+LEVELS = ['L5/S1', 'L4/L5', 'L3/L4', 'L2/L3', 'L1/L2']
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--data-dir", default="data/spider"); ap.add_argument("--seg", required=True); ap.add_argument("--cls", required=True)
@@ -112,6 +115,9 @@ def main():
             ri, ci = linear_sum_assignment(-ov_m)
             S["reversed"] = S.get("reversed", 0) + int(len(vals) > 1 and list(ci) == list(range(len(vals)))[::-1])
             S["in_order"] = S.get("in_order", 0) + int(list(ci) == list(range(len(vals))))
+            lv = S.setdefault("level_hits", [0] * 5); lt = S.setdefault("level_total", [0] * 5)
+            for i in range(len(vals)):
+                lt[i] += 1; lv[i] += int(ov_m[i, i] > 0 and ov_m[i].argmax() == i)      # predicted disc i sits on true disc i
             for i, j in zip(ri, ci):
                 d, v, gm = res["discs"][i], vals[j], gt_masks[j]
                 if ov_m[i, j] == 0: continue
@@ -146,6 +152,9 @@ def main():
         json.dump(cfg, open(a.config_out, "w"), indent=1)
     json.dump(report, open(a.out, "w"), indent=1)
     print(json.dumps(report["slices"], indent=1))
+    for m, S in stats.items():
+        if "level_total" in S:
+            print(f"level accuracy ({m} slice), predicted disc k really on true disc k:", {LEVELS[k]: f"{S['level_hits'][k]}/{S['level_total'][k]}" for k in range(5)})
     for mode, v in report["auc"].items():
         print(f"\nAUC ({mode} slice, {v['n_discs']} discs)")
         print(f"  {'flag':28s} full-pipeline | GT-crops | predcentre+GTsize | GTcentre+predsize | prevalence")
