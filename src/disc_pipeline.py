@@ -50,6 +50,19 @@ def crop_from_slice(sl, sm, side_mult=2.2, size=CROP_SIZE, min_side=40):
     return cv2.resize(crop, (size, size)), (y0 - pad, x0 - pad, side)
 
 
+def crop_at(sl, cy, cx, side, size=CROP_SIZE):
+    """Same cropping as crop_from_slice but with an explicit centre and side length (used to diagnose which part
+    of a predicted mask - its position or its size - changes the classifier's answer)."""
+    sl = np.asarray(sl, dtype=np.float32)
+    side = int(side); pad = side
+    slp = np.pad(sl, pad, mode="constant", constant_values=float(sl.min()))
+    y0, x0 = int(cy - side / 2) + pad, int(cx - side / 2) + pad
+    crop = slp[y0:y0 + side, x0:x0 + side]
+    lo, hi = np.percentile(crop, 1), np.percentile(crop, 99.5)
+    crop = (np.clip((crop - lo) / (hi - lo + 1e-6), 0, 1) * 255).astype(np.uint8)
+    return cv2.resize(crop, (size, size))
+
+
 def norm_tensor(im_u8):
     """uint8 HxW -> float tensor [3,H,W] in [-1, 1] (same normalisation as the rest of the project)."""
     x = np.stack([im_u8] * 3, 0).astype(np.float32) / 255.0
@@ -117,7 +130,7 @@ class DiscPipeline:
             probs = {f: float(p[k]) for k, f in enumerate(FLAGS)}
             flags = {f: probs[f] >= self.thr.get(f, 0.5) for f in FLAGS}
             discs.append(dict(level=LEVELS_FROM_BOTTOM[i] if i < len(LEVELS_FROM_BOTTOM) else f"disc {i + 1}",
-                              box=box, probs=probs, flags=flags, label=derive_label(flags)))
+                              box=box, probs=probs, flags=flags, label=derive_label(flags), mask=m))
         return dict(image=base, disc_prob=prob, discs=discs)
 
 

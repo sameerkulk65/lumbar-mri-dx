@@ -24,7 +24,7 @@ import pandas as pd
 import torch
 
 sys.path.insert(0, ".")
-from src.disc_pipeline import (DiscPipeline, FLAGS, SEG_SIZE, crop_from_slice, disc_components, norm_tensor, to_uint8)  # noqa: E402
+from src.disc_pipeline import (DiscPipeline, FLAGS, SEG_SIZE, crop_at, crop_from_slice, disc_components, norm_tensor, to_uint8)  # noqa: E402
 
 
 def auc(y, p):
@@ -62,12 +62,19 @@ def main():
     rec = {"best": [], "central": []}; stats = {m: dict(n=0, count_match=0, l5s1_first=0, both=0) for m in rec}
 
     @torch.no_grad()
-    def oracle(base, gt_masks):
-        out = []
-        for m in gt_masks:
-            c, _ = crop_from_slice(base, m)
-            out.append(torch.sigmoid(pipe.cls(norm_tensor(c)[None].to(dev)))[0].cpu().numpy())
-        return out
+    def classify(crop):
+        return [float(x) for x in torch.sigmoid(pipe.cls(norm_tensor(crop)[None].to(dev)))[0].cpu().numpy()]
+
+    def diagnose(base, d, gm):
+        """Classifier output for the same disc cropped four ways + geometry of predicted vs ground-truth mask."""
+        gcrop, gbox = crop_from_slice(base, gm); gside = gbox[2]; pside = d["box"][2]
+        gy, gx = np.nonzero(gm); py, px = np.nonzero(d["mask"])
+        gcy, gcx, pcy, pcx = gy.mean(), gx.mean(), py.mean(), px.mean()
+        same = bool(np.array_equal(crop_at(base, gcy, gcx, gside), gcrop))           # crop_at must reproduce crop_from_slice
+        inter = float((d["mask"] & gm).sum())
+        geo = dict(side_ratio=pside / gside, center_offset=float(np.hypot(pcy - gcy, pcx - gcx) / gside),
+                   dice=2 * inter / (d["mask"].sum() + gm.sum()), area_ratio=float(d["mask"].sum() / gm.sum()), crop_at_matches=same)
+        return dict(orc=classify(gcrop), pc_gs=classify(crop_at(base, pcy, pcx, gside)), gc_ps=classify(crop_at(base, gcy, gcx, pside))), geo
 
     for r in ov[ov.subset == "validation"].itertuples():
         stem = r.new_file_name
@@ -98,18 +105,25 @@ def main():
             first = bool(vals) and vals[0] == 201
             S["count_match"] += match; S["l5s1_first"] += first; S["both"] += (match and first)
             if not match: continue
-            orc = oracle(base, gt_masks)
-            for d, v, o in zip(res["discs"], vals, orc):
+            for d, v, gm in zip(res["discs"], vals, gt_masks):
                 y = grade.get((pid, v - 200))
                 if y is None: continue
-                rec[mode].append(dict(patient=pid, y=y, pipe=[d["probs"][f] for f in FLAGS], orc=[float(x) for x in o]))
+                variants, geo = diagnose(base, d, gm)
+                rec[mode].append(dict(patient=pid, y=y, pipe=[d["probs"][f] for f in FLAGS], geo=geo, **variants))
     report = {"slices": {m: dict(stats[m], count_match_rate=stats[m]["count_match"] / max(1, stats[m]["n"]),
                                 l5s1_first_rate=stats[m]["l5s1_first"] / max(1, stats[m]["n"]),
                                 usable_rate=stats[m]["both"] / max(1, stats[m]["n"])) for m in stats}, "auc": {}, "threshold_check": {}}
     for mode, rows in rec.items():
         if not rows: continue
         Y = np.array([r["y"] for r in rows]); P = np.array([r["pipe"] for r in rows]); O = np.array([r["orc"] for r in rows])
-        report["auc"][mode] = {"n_discs": len(rows), "flags": {f: dict(pipeline=auc(Y[:, k], P[:, k]), oracle_crops=auc(Y[:, k], O[:, k]), prevalence=float(Y[:, k].mean())) for k, f in enumerate(FLAGS)}}
+        PC = np.array([r["pc_gs"] for r in rows]); GC = np.array([r["gc_ps"] for r in rows])
+        report["auc"][mode] = {"n_discs": len(rows), "flags": {f: dict(pipeline=auc(Y[:, k], P[:, k]), oracle_crops=auc(Y[:, k], O[:, k]),
+                                                                       predcenter_gtsize=auc(Y[:, k], PC[:, k]), gtcenter_predsize=auc(Y[:, k], GC[:, k]),
+                                                                       prevalence=float(Y[:, k].mean())) for k, f in enumerate(FLAGS)}}
+        q = lambda key: {n: float(np.percentile([r["geo"][key] for r in rows], p)) for n, p in (("p10", 10), ("median", 50), ("p90", 90))}
+        report.setdefault("geometry", {})[mode] = dict(side_ratio_pred_over_gt=q("side_ratio"), center_offset_over_gt_side=q("center_offset"),
+                                                         mask_dice=q("dice"), area_ratio=q("area_ratio"),
+                                                         crop_at_self_check_failures=int(sum(not r["geo"]["crop_at_matches"] for r in rows)))
     # thresholds: fit on even-id patients, check on odd-id patients (best-slice mode, full pipeline)
     rows = rec["best"]
     if rows:
@@ -124,10 +138,12 @@ def main():
     json.dump(report, open(a.out, "w"), indent=1)
     print(json.dumps(report["slices"], indent=1))
     for mode, v in report["auc"].items():
-        print(f"\nAUC ({mode} slice, {v['n_discs']} discs):  flag | full pipeline | oracle GT crops | prevalence")
+        print(f"\nAUC ({mode} slice, {v['n_discs']} discs)")
+        print(f"  {'flag':28s} full-pipeline | GT-crops | predcentre+GTsize | GTcentre+predsize | prevalence")
         for f, x in v["flags"].items():
             fmt = lambda z: "  n/a" if z is None else f"{z:5.2f}"
-            print(f"  {f:28s} {fmt(x['pipeline'])}   {fmt(x['oracle_crops'])}   {x['prevalence']:.2f}")
+            print(f"  {f:28s} {fmt(x['pipeline']):>13s} {fmt(x['oracle_crops']):>10s} {fmt(x['predcenter_gtsize']):>18s} {fmt(x['gtcenter_predsize']):>18s}   {x['prevalence']:.2f}")
+        print("  geometry (pred vs GT mask):", {k: {a_: round(b_, 2) for a_, b_ in d_.items()} if isinstance(d_, dict) else d_ for k, d_ in report["geometry"][mode].items()})
     print("\nheld-out-half threshold check:"); [print(" ", f, {k: round(x, 2) for k, x in v.items()}) for f, v in report["threshold_check"].items()]
     print("\nreport:", a.out, "| config:", a.config_out)
 
