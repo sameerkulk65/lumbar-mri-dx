@@ -89,6 +89,9 @@ def main():
             for v in sorted(int(v) for v in np.unique(sm) if 201 <= v <= 225):
                 m0 = cv2.resize((sm == v).astype(np.uint8), (SEG_SIZE, SEG_SIZE), interpolation=cv2.INTER_NEAREST) > 0
                 if m0.sum() >= 100: pairs.append((v, m0))
+            # The app reports the 5 lowest discs only (pipe.analyze returns at most 5), so compare the same 5.
+            # SPIDER slices often show 6-9 discs (thoracic ones too); counting them made almost every slice a "mismatch".
+            pairs = pairs[:5]
             vals, gt_masks = [v for v, _ in pairs], [m0 for _, m0 in pairs]
             S = stats[mode]; S["n"] += 1
             match = len(res["discs"]) == len(vals) and len(vals) > 0
