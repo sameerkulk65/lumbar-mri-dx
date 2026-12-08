@@ -79,6 +79,7 @@ def main():
                    dice=2 * inter / (d["mask"].sum() + gm.sum()), area_ratio=float(d["mask"].sum() / gm.sum()), crop_at_matches=same)
         return dict(orc=classify(gcrop), pc_gs=classify(crop_at(base, pcy, pcx, gside)), gc_ps=classify(crop_at(base, gcy, gcx, pside))), geo
 
+    S_dbg = [0]
     for r in ov[ov.subset == "validation"].itertuples():
         stem = r.new_file_name
         if not (stem.endswith("_t1") or stem.endswith("_t2")) or stem not in mnames: continue
@@ -101,6 +102,10 @@ def main():
                 if m0.sum() >= 100: pairs.append((v, m0))
             # The app reports the 5 lowest discs only (pipe.analyze returns at most 5), so compare the same 5.
             # SPIDER slices often show 6-9 discs (thoracic ones too); counting them made almost every slice a "mismatch".
+            if mode == "best" and S_dbg[0] < 8:
+                S_dbg[0] += 1
+                allp = pipe.analyze(sl, max_discs=15)["discs"]
+                print(f"DEBUG {stem} slice-shape {sl.shape}: true discs (value:y) {[(v, int(np.nonzero(m0)[0].mean())) for v, m0 in pairs]} | found discs y {[int(np.nonzero(d['mask'])[0].mean()) for d in allp]}")
             pairs = pairs[:5]
             vals, gt_masks = [v for v, _ in pairs], [m0 for _, m0 in pairs]
             S = stats[mode]; S["n"] += 1
