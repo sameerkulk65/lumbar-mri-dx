@@ -59,7 +59,7 @@ def main():
     grade = {(int(r.Patient), int(r["IVD label"])): [int(r["Disc herniation"]), int(r["Disc narrowing"]), int(r["Disc bulging"]), int(r.deg)] for _, r in g.iterrows()}
     ov = pd.read_csv(D / "overview.csv"); mz = zipfile.ZipFile(D / "masks.zip")
     mnames = {Path(n).stem: n for n in mz.namelist() if n.endswith(".mha")}
-    rec = {"best": [], "central": []}; stats = {m: dict(n=0, count_match=0, l5s1_first=0, both=0) for m in rec}
+    rec = {"best": [], "central": []}; stats = {m: dict(n=0, count_match=0, l5s1_first=0, both=0, reversed=0, in_order=0) for m in rec}
 
     @torch.no_grad()
     def classify(crop):
@@ -105,7 +105,16 @@ def main():
             first = bool(vals) and vals[0] == 201
             S["count_match"] += match; S["l5s1_first"] += first; S["both"] += (match and first)
             if not match: continue
-            for d, v, gm in zip(res["discs"], vals, gt_masks):
+            # Pair predicted and true discs by OVERLAP (not by list position): if SPIDER slices are stored upside-down relative to
+            # the 'bottom = largest y' rule, position-based pairing grades each disc against the wrong level.
+            ov_m = np.array([[(d["mask"] & gm).sum() for gm in gt_masks] for d in res["discs"]])
+            from scipy.optimize import linear_sum_assignment
+            ri, ci = linear_sum_assignment(-ov_m)
+            S["reversed"] = S.get("reversed", 0) + int(len(vals) > 1 and list(ci) == list(range(len(vals)))[::-1])
+            S["in_order"] = S.get("in_order", 0) + int(list(ci) == list(range(len(vals))))
+            for i, j in zip(ri, ci):
+                d, v, gm = res["discs"][i], vals[j], gt_masks[j]
+                if ov_m[i, j] == 0: continue
                 y = grade.get((pid, v - 200))
                 if y is None: continue
                 variants, geo = diagnose(base, d, gm)
