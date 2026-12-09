@@ -35,22 +35,27 @@ SIZE = 128
 
 
 # ------------------------------------------------------------------------- crops -------------
-def disc_crops(img, msk, side_mult=2.2, size=SIZE):
+def disc_crops(img, msk, side_mult=2.2, size=SIZE, wide=()):
     """Return [(ivd_label, slice_offset, uint8 crop)] for every disc 201..225 present in the mask.
-    For each disc we take the slice with the largest disc area (offset 0) plus its two neighbours."""
+    For each disc we take the slice with the largest disc area (offset 0) plus its two neighbours (four for discs in `wide`,
+    used for rare positives). SPIDER arrays are stored in mixed orientations, so each volume is flipped upright
+    (L5/S1 lowest) first, exactly as the pipeline assumes for an uploaded picture."""
     assert img.shape == msk.shape, f"image {img.shape} vs mask {msk.shape}"
     ax = int(np.argmin(img.shape))                       # slice axis = shortest axis
     other = tuple(i for i in range(3) if i != ax)
     out = []
-    for v in [int(v) for v in np.unique(msk) if 201 <= v <= 225]:
+    vals = [int(v) for v in np.unique(msk) if 201 <= v <= 225]
+    flip = len(vals) > 1 and np.nonzero(msk == min(vals))[other[0]].mean() < np.nonzero(msk == max(vals))[other[0]].mean()
+    for v in vals:
         m = msk == v
         area = m.sum(axis=other)
         if area.max() < 20: continue
         s = int(area.argmax())
-        for off in (0, -1, 1):
+        for off in ((0, -1, 1, -2, 2) if (v - 200) in wide else (0, -1, 1)):
             si = s + off
             if not (0 <= si < img.shape[ax]) or area[si] < 10: continue
             sl, sm = np.take(img, si, axis=ax).astype(np.float32), np.take(m, si, axis=ax)
+            if flip: sl, sm = sl[::-1].copy(), sm[::-1].copy()
             res = crop_from_slice(sl, sm, side_mult, size)
             if res is not None: out.append((v - 200, off, res[0]))
     return out
@@ -79,7 +84,8 @@ def build_crop_table(data_dir):
             with tempfile.TemporaryDirectory() as td:
                 open(os.path.join(td, "m.mha"), "wb").write(mz.read(mnames[stem]))
                 msk = sitk.GetArrayFromImage(sitk.ReadImage(os.path.join(td, "m.mha")))
-            for ivd, off, crop in disc_crops(img, msk):
+            herni = {k[1] for k, v in grade.items() if k[0] == pid and v[0] == 1}
+            for ivd, off, crop in disc_crops(img, msk, wide=herni):
                 if (pid, ivd) not in grade: continue
                 rows.append(dict(crop=crop, patient=pid, series=stem[-2:], ivd=ivd, off=off, y=grade[(pid, ivd)], subset=r.subset))
         except Exception as e:
@@ -141,6 +147,7 @@ def main():
     ap.add_argument("--resume", default=None)
     ap.add_argument("--center-only", action="store_true", help="train on the best slice of each disc only (3x less data per epoch; for CPU)")
     ap.add_argument("--series", default="both", choices=["both", "t1", "t2"], help="use only T1 or only T2 scans (t2 halves the data; disc degeneration is T2-defined)")
+    ap.add_argument("--focus", default=None, choices=[None, "herniation"], help="herniation: oversample herniated discs, weight them more, and pick the best epoch on herniation AUC + mean AUC")
     ap.add_argument("--synthetic-test", action="store_true")
     ap.add_argument("--seed", type=int, default=42)
     a = ap.parse_args()
@@ -154,7 +161,7 @@ def main():
         if a.download:
             download_images(a.data_dir, a.download)
             fetch(ZENODO.format("masks.zip"), data_dir / "masks.zip")
-        cache = data_dir / "disc_crops.pkl"
+        cache = data_dir / "disc_crops_v2.pkl"
         if cache.exists(): rows = pickle.load(open(cache, "rb")); print("loaded crop cache", len(rows))
         else:
             rows = build_crop_table(data_dir); pickle.dump(rows, open(cache, "wb"))
@@ -167,10 +174,16 @@ def main():
     print(f"train crops {len(dtr)} (patients {len({r['patient'] for r in tr})}) | val discs {len(dva)} (patients {len({r['patient'] for r in va})})")
     Ytr = np.array([r["y"] for r in dtr.rows]); pos = Ytr.sum(0); neg = len(Ytr) - pos
     print("train prevalence:", {n: round(float(p / len(Ytr)), 3) for n, p in zip(FLAGS, pos)})
-    ltr = torch.utils.data.DataLoader(dtr, batch_size=a.batch_size, shuffle=True, drop_last=len(dtr) > a.batch_size)
+    if a.focus == "herniation":
+        wts = 1.0 + 7.0 * Ytr[:, 0]
+        sampler = torch.utils.data.WeightedRandomSampler(torch.tensor(wts, dtype=torch.double), num_samples=len(dtr), replacement=True)
+        ltr = torch.utils.data.DataLoader(dtr, batch_size=a.batch_size, sampler=sampler, drop_last=len(dtr) > a.batch_size)
+    else:
+        ltr = torch.utils.data.DataLoader(dtr, batch_size=a.batch_size, shuffle=True, drop_last=len(dtr) > a.batch_size)
     lva = torch.utils.data.DataLoader(dva, batch_size=a.batch_size)
     model = make_model(pretrained).to(dev)
     pw = torch.tensor(np.clip(np.sqrt(neg / np.maximum(pos, 1)), 1.0, 10.0), dtype=torch.float32, device=dev)
+    if a.focus == "herniation": pw[0] = 3.0                  # on top of the 8x oversampling
     crit = nn.BCEWithLogitsLoss(pos_weight=pw)
     opt = torch.optim.AdamW(model.parameters(), lr=a.lr, weight_decay=1e-4)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, T_max=max(1, epochs), eta_min=1e-6)
@@ -196,8 +209,10 @@ def main():
         print(f"epoch {ep:02d} | loss {tot / max(1, n):.3f} | val mean AUC {res['mean_auc']:.3f} | "
               + " ".join(f"{k.split()[0][:5]} {v['auc']:.2f}" if v["auc"] is not None else f"{k.split()[0][:5]} n/a" for k, v in res["flags"].items())
               + f" | {time.time() - t0:.0f}s")
-        if res["mean_auc"] > best:
-            best = res["mean_auc"]
+        score = res["mean_auc"]
+        if a.focus == "herniation" and res["flags"][FLAGS[0]]["auc"] is not None: score = 0.5 * res["mean_auc"] + 0.5 * res["flags"][FLAGS[0]]["auc"]
+        if score > best:
+            best = score
             torch.save({"model": model.state_dict(), "epoch": ep, "val_mean_auc": best, "flags": FLAGS}, a.out)
             json.dump(res, open(rep_path, "w"), indent=1)
         torch.save({"model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(), "epoch": ep,
