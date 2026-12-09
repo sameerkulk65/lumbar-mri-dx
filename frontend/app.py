@@ -475,10 +475,12 @@ if uploaded is not None:
                         "Levels are assigned by **counting discs from the bottom of the image** (first = L5/S1), which "
                         "is only right if the slice is upright and L5/S1 is visible. Trained on SPIDER (expert-graded "
                         "gradings, 177 training patients); tested only on 39 other SPIDER patients from the same "
-                        "hospitals. Measured on those 39 patients (AUC): Degeneration 0.88, Thinning 0.84, Bulging 0.84. "
-                        "Levels were correct for roughly 85-93% of discs.\n\n"
-                        "**Herniation is NOT reliable** (AUC about 0.6; only about 5% of training discs were herniated, "
-                        "and it found none correctly on a held-out half). Do not rely on a Herniated label. "
+                        "hospitals. Measured on those 39 patients (AUC): Degeneration 0.89, Herniation 0.80, Thinning 0.84, Bulging 0.80. "
+                        "Levels were correct for roughly 83-93% of discs.\n\n"
+                        "**Herniation is a screening flag, not a diagnosis.** Only about 5% of discs in the data were herniated, "
+                        "so the estimate is uncertain. On a held-out half it caught about 3 in 4 herniated discs, but only about "
+                        "1 in 5 flagged discs was truly herniated, so expect false alarms. "
+                        "**Osteophyte is not assessed on MRI** (no open MRI data labels it). "
                         "Research prototype, not for clinical use.")
 
         # GRADCAM
