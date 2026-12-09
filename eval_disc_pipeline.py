@@ -94,6 +94,11 @@ def main():
         picks = {"best": int(area.argmax()), "central": img.shape[ax] // 2}
         for mode, si in picks.items():
             sl, sm = np.take(img, si, axis=ax), np.take(msk, si, axis=ax)
+            # SPIDER arrays are stored in mixed orientations. Put every slice upright (L5/S1 lowest) using the labels, as an
+            # uploaded picture would be, before running the pipeline.
+            vv = [int(v) for v in np.unique(sm) if 201 <= v <= 225]
+            if len(vv) > 1 and np.nonzero(sm == min(vv))[0].mean() < np.nonzero(sm == max(vv))[0].mean():
+                sl, sm = sl[::-1].copy(), sm[::-1].copy(); stats[mode]["flipped"] = stats[mode].get("flipped", 0) + 1
             res = pipe.analyze(sl)
             base = res["image"]
             pairs = []                                                                  # (ivd value, GT mask), bottom disc first
