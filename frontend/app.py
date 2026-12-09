@@ -475,7 +475,11 @@ if uploaded is not None:
                         "Levels are assigned by **counting discs from the bottom of the image** (first = L5/S1), which "
                         "is only right if the slice is upright and L5/S1 is visible. Trained on SPIDER (expert-graded "
                         "gradings, 177 training patients); tested only on 39 other SPIDER patients from the same "
-                        "hospitals. Herniation is the weakest finding. Research prototype, not for clinical use.")
+                        "hospitals. Measured on those 39 patients (AUC): Degeneration 0.88, Thinning 0.84, Bulging 0.84. "
+                        "Levels were correct for roughly 85-93% of discs.\n\n"
+                        "**Herniation is NOT reliable** (AUC about 0.6; only about 5% of training discs were herniated, "
+                        "and it found none correctly on a held-out half). Do not rely on a Herniated label. "
+                        "Research prototype, not for clinical use.")
 
         # GRADCAM
         if run_gradcam:
