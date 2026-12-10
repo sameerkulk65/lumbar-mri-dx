@@ -31,18 +31,19 @@ def main():
     model = YOLO(a.model)
     model.train(data=a.data, epochs=a.epochs, imgsz=a.imgsz, batch=a.batch, project=a.project, name="run", seed=a.seed,
                 exist_ok=True, patience=20, fliplr=0.5, flipud=0.0, plots=False)
-    best = Path(a.project) / "run" / "weights" / "best.pt"
+    save_dir = Path(model.trainer.save_dir)                      # ultralytics may nest the project under runs/detect/
+    best = save_dir / "weights" / "best.pt"
     m = YOLO(str(best)).val(data=a.data, imgsz=a.imgsz, split="val", plots=False)
     rep = {"classes": {}}
     for k, ci in enumerate(m.box.ap_class_index):
         rep["classes"][str(names[int(ci)])] = dict(precision=float(m.box.p[k]), recall=float(m.box.r[k]), ap50=float(m.box.ap50[k]))
     rep["osteophyte"] = {names[i]: rep["classes"].get(str(names[i])) for i in target}
-    json.dump(rep, open(Path(a.project) / "osteophyte_report.json", "w"), indent=1)
+    json.dump(rep, open(save_dir / "osteophyte_report.json", "w"), indent=1)
     print(json.dumps(rep, indent=1))
     print("\nOsteophyte AP50 is the number to look at: below ~0.3 means the detector is not usable.")
     if a.copy_to:
         d = Path(a.copy_to); d.mkdir(parents=True, exist_ok=True)
-        shutil.copy(best, d / "osteophyte_xray_best.pt"); shutil.copy(Path(a.project) / "osteophyte_report.json", d / "osteophyte_report.json")
+        shutil.copy(best, d / "osteophyte_xray_best.pt"); shutil.copy(save_dir / "osteophyte_report.json", d / "osteophyte_report.json")
         print("copied to", d)
 
 
