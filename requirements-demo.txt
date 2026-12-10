@@ -13,3 +13,6 @@ matplotlib
 pandas
 PyYAML
 rich
+
+# Optional: only for the X-ray osteophyte mode (large install)
+# ultralytics

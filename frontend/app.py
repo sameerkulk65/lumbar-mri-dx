@@ -248,6 +248,9 @@ def color_morph(val):
 # ── SIDEBAR
 with st.sidebar:
     st.title("Settings")
+    image_type = st.radio("Image type", ["MRI", "X-ray (osteophyte only)"], index=0,
+                          help="Osteophyte detection works on spine X-rays only (no open MRI data labels it). "
+                               "Choose X-ray to run that detector instead of the MRI models.")
     st.subheader("Analysis Options")
     run_morphology = st.checkbox("Disc morphology", value=True,
                                   help="Normal/Degenerated/Bulging/Herniated/Thinning/Osteophyte "
@@ -312,6 +315,32 @@ with col_info:
 
 # ── MAIN ANALYSIS
 if uploaded is not None:
+    if image_type.startswith("X-ray"):
+        section_header("🦴", "Osteophyte detection (X-ray)", "teal")
+        try:
+            from src import xray_osteophyte
+            xmodel = st.cache_resource(xray_osteophyte.load)()
+        except ImportError:
+            st.error("The X-ray detector needs the 'ultralytics' package:  pip install ultralytics")
+            st.stop()
+        if xmodel is None:
+            st.info("X-ray model not installed (expected outputs/exports/osteophyte_xray_best.pt).")
+            st.stop()
+        xconf = st.slider("Detection confidence", 0.05, 0.9, 0.25, 0.05)
+        raw = cv2.imdecode(np.frombuffer(uploaded.getvalue(), np.uint8), cv2.IMREAD_GRAYSCALE)
+        if raw is None:
+            st.error("Could not read image. Please upload a valid JPG or PNG.")
+            st.stop()
+        shown, found = xray_osteophyte.detect(xmodel, raw, xconf)
+        c1, c2 = st.columns([2, 1])
+        c1.image(shown, caption="Detected osteophytes", use_container_width=True)
+        c2.metric("Osteophytes found", len(found))
+        for i, d in enumerate(found, 1):
+            c2.write(f"{i}. confidence {d['conf']:.0%}")
+        st.caption("X-ray only. Trained on a small public spine X-ray set (about 360 images; osteophyte AP50 about 0.70 on "
+                   "102 validation images, which were also used to choose the best epoch). Spine region is not restricted to "
+                   "the lumbar spine. Research prototype, not for clinical use.")
+        st.stop()
     img_rgb = load_uploaded_image(uploaded)
     if img_rgb is None:
         st.error("Could not read image. Please upload a valid JPG or PNG.")
