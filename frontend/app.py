@@ -430,11 +430,14 @@ if uploaded is not None:
                             st.markdown("**Disc type at {}:** {}".format(
                                 k.replace(" (Sacral)", ""), morphology[k]["type"]))
 
-            simple_region("Lumbar (L1/L2 to L4/L5)", "🦵", LUMBAR_LEVELS, LUMBAR_MORPH_LEVELS)
-            st.divider()
-            simple_region("Sacral (L5/S1)", "🦴", SACRAL_LEVELS, SACRAL_MORPH_LEVELS)
-            st.caption("Normal / mild, Moderate and Severe describe how much the spinal canal or nerve "
-                       "openings are narrowed. Screening result only.")
+            # Only used when the per-disc models are missing; otherwise the per-disc results
+            # below give ONE consistent answer for the lumbar and sacral areas.
+            if not (run_discs and load_disc_pipeline() is not None):
+                simple_region("Lumbar (L1/L2 to L4/L5)", "🦵", LUMBAR_LEVELS, LUMBAR_MORPH_LEVELS)
+                st.divider()
+                simple_region("Sacral (L5/S1)", "🦴", SACRAL_LEVELS, SACRAL_MORPH_LEVELS)
+                st.caption("Normal / mild, Moderate and Severe describe how much the spinal canal or nerve "
+                           "openings are narrowed. Screening result only.")
 
         if show_advanced:
             st.caption(
@@ -553,14 +556,19 @@ if uploaded is not None:
 
                     lumbar_discs = [d for d in reversed(disc_res["discs"]) if d["level"] != "L5/S1"]
                     sacral_discs = [d for d in reversed(disc_res["discs"]) if d["level"] == "L5/S1"]
+                    def region_line(ds):
+                        return "  \n".join(f"**{d['level']}**: {headline(d)[0]}" for d in ds)
+
                     st.markdown("#### 🦵 Lumbar discs")
                     if lumbar_discs:
+                        st.info(region_line(lumbar_discs))
                         for d in lumbar_discs:
                             disc_card(d)
                     else:
                         st.caption("No lumbar discs were found above the sacrum in this image.")
                     st.markdown("#### 🦴 Sacral disc (L5/S1)")
                     if sacral_discs:
+                        st.info(region_line(sacral_discs))
                         for d in sacral_discs:
                             disc_card(d)
                     else:
