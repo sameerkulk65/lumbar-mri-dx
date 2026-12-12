@@ -488,9 +488,30 @@ if uploaded is not None:
                 if not disc_res["discs"]:
                     st.warning("No discs were found. This works on upright sagittal slices that show the lower lumbar spine.")
                 else:
-                    c1, c2 = st.columns([1, 2])
-                    c1.image(overlay_image(disc_res), caption="Detected discs", use_container_width=True)
-                    c2.dataframe(findings_table(disc_res), use_container_width=True)
+                    from src.disc_view import (disc_crop_image, headline, plain_lines, region,
+                                               spine_diagram_html, summary_sentence)
+                    st.subheader(summary_sentence(disc_res))
+                    c1, c2 = st.columns([1, 1])
+                    c1.image(overlay_image(disc_res), caption="Your scan, with each disc found and coloured", use_container_width=True)
+                    c2.markdown("**Spine map** (top of the back at the top, sacrum at the bottom)")
+                    c2.markdown(spine_diagram_html(disc_res), unsafe_allow_html=True)
+                    st.markdown("#### Disc by disc")
+                    for d in reversed(disc_res["discs"]):
+                        title, col = headline(d)
+                        k1, k2 = st.columns([1, 3])
+                        crop = disc_crop_image(disc_res, d)
+                        if crop is not None:
+                            k1.image(crop, caption=d["level"], width=150)
+                        k2.markdown(f'<span style="font-size:20px;font-weight:700">{d["level"]}</span> '
+                                    f'<span style="color:#666">&nbsp;{region(d["level"])}</span><br>'
+                                    f'<span style="background:{col};color:#fff;padding:2px 10px;border-radius:12px;font-weight:600">{title}</span>',
+                                    unsafe_allow_html=True)
+                        for emoji, line in plain_lines(d):
+                            k2.write(f"{emoji} {line}")
+                        st.divider()
+                    with st.expander("Show the technical scores"):
+                        st.dataframe(findings_table(disc_res), use_container_width=True)
+                        st.caption("Percent = the model's score for each finding; an arrow means it passed that finding's cut-off.")
                     if len(disc_res["discs"]) < 3:
                         st.warning("Fewer than 3 discs found: levels are counted from the bottom of the image, "
                                    "so they may be wrong if L5/S1 is not visible.")
