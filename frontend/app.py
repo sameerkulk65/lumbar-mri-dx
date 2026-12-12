@@ -524,7 +524,7 @@ if uploaded is not None:
                 st.info("Per-disc models are not installed (expected outputs/exports/disc_seg.pt, disc_cls.pt). "
                         "Train them with train_disc_segmenter.py and spider_disc_crops.py, then run export_disc_pipeline.py.")
             else:
-                from src.disc_pipeline import overlay_image, findings_table
+                from src.disc_pipeline import overlay_image
                 with st.spinner("Finding and grading discs..."):
                     disc_res = disc_pipe.analyze(img_rgb[:, :, 0])
                 if not disc_res["discs"]:
@@ -565,9 +565,6 @@ if uploaded is not None:
                             disc_card(d)
                     else:
                         st.caption("The sacral disc (L5/S1) was not found in this image.")
-                    with st.expander("Show the technical scores"):
-                        st.dataframe(findings_table(disc_res), use_container_width=True)
-                        st.caption("Percent = the model's score for each finding; an arrow means it passed that finding's cut-off.")
                     if len(disc_res["discs"]) < 3:
                         st.warning("Fewer than 3 discs found: levels are counted from the bottom of the image, "
                                    "so they may be wrong if L5/S1 is not visible.")
