@@ -254,9 +254,7 @@ with st.sidebar:
     st.subheader("Analysis Options")
     show_advanced = st.checkbox("Show advanced technical results (percentages)", value=False,
                                 help="The original whole-image model tables with grades and confidence percentages. Off keeps the page simple.")
-    run_morphology = st.checkbox("Disc morphology", value=True,
-                                  help="Normal/Degenerated/Bulging/Herniated/Thinning/Osteophyte "
-                                       "for L3/L4, L4/L5 (lumbar) and L5/S1 (sacral).")
+    run_morphology = True  # disc-type line is shown only in the advanced / fallback views
     run_discs = st.checkbox("Per-disc analysis (experimental)", value=True,
                             help="Finds each disc, crops it and grades Herniation / Thinning / Bulging / "
                                  "Degeneration. Needs the exported per-disc models (see README / report).")
