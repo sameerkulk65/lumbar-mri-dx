@@ -398,6 +398,44 @@ if uploaded is not None:
             nor = sum(1 for k in keys if findings.get(k, {}).get("grade") == "Normal/Mild")
             return sev, mod, nor, len(keys)
 
+        if not show_advanced:
+            # SIMPLE VIEW: words only, no percentages
+            WORD = {"Normal/Mild": "Normal / mild", "Moderate": "Moderate", "Severe": "Severe"}
+
+            def simple_df(levels):
+                rows = []
+                for cond in conditions:
+                    row = {"What was checked": cond}
+                    for level in levels:
+                        g = findings.get("{}_{}".format(cond, level), {}).get("grade", "N/A")
+                        row[level] = WORD.get(g, g)
+                    rows.append(row)
+                return pd.DataFrame(rows).set_index("What was checked")
+
+            def simple_region(title, icon, levels, morph_keys):
+                section_header(icon, title, "blue")
+                sev, mod, _, _ = region_counts(levels)
+                if sev:
+                    st.error("{} severe finding(s) in this area.".format(sev))
+                elif mod:
+                    st.warning("{} moderate finding(s) in this area.".format(mod))
+                else:
+                    st.success("Nothing more than mild was found in this area.")
+                st.dataframe(simple_df(levels).style.map(
+                    lambda v: color_grade("Normal/Mild" if v == "Normal / mild" else v)),
+                    use_container_width=True)
+                if run_morphology:
+                    for k in morph_keys:
+                        if k in morphology:
+                            st.markdown("**Disc type at {}:** {}".format(
+                                k.replace(" (Sacral)", ""), morphology[k]["type"]))
+
+            simple_region("Lumbar (L1/L2 to L4/L5)", "🦵", LUMBAR_LEVELS, LUMBAR_MORPH_LEVELS)
+            st.divider()
+            simple_region("Sacral (L5/S1)", "🦴", SACRAL_LEVELS, SACRAL_MORPH_LEVELS)
+            st.caption("Normal / mild, Moderate and Severe describe how much the spinal canal or nerve "
+                       "openings are narrowed. Screening result only.")
+
         if show_advanced:
             st.caption(
                 "💡 **Confidence** (in parentheses) is the model's own certainty in its "
@@ -480,7 +518,7 @@ if uploaded is not None:
         # PER-DISC ANALYSIS (experimental)
         if run_discs:
             st.divider()
-            section_header("🔬", "Per-disc findings (experimental)", "teal")
+            section_header("🔬", "Disc-by-disc analysis", "teal")
             disc_pipe = load_disc_pipeline()
             if disc_pipe is None:
                 st.info("Per-disc models are not installed (expected outputs/exports/disc_seg.pt, disc_cls.pt). "
@@ -499,8 +537,7 @@ if uploaded is not None:
                     c1.image(overlay_image(disc_res), caption="Your scan, with each disc found and coloured", use_container_width=True)
                     c2.markdown("**Spine map** (top of the back at the top, sacrum at the bottom)")
                     c2.markdown(spine_diagram_html(disc_res), unsafe_allow_html=True)
-                    st.markdown("#### Disc by disc")
-                    for d in reversed(disc_res["discs"]):
+                    def disc_card(d):
                         title, col = headline(d)
                         k1, k2 = st.columns([1, 3])
                         crop = disc_crop_image(disc_res, d)
@@ -513,6 +550,21 @@ if uploaded is not None:
                         for emoji, line in plain_lines(d):
                             k2.write(f"{emoji} {line}")
                         st.divider()
+
+                    lumbar_discs = [d for d in reversed(disc_res["discs"]) if d["level"] != "L5/S1"]
+                    sacral_discs = [d for d in reversed(disc_res["discs"]) if d["level"] == "L5/S1"]
+                    st.markdown("#### 🦵 Lumbar discs")
+                    if lumbar_discs:
+                        for d in lumbar_discs:
+                            disc_card(d)
+                    else:
+                        st.caption("No lumbar discs were found above the sacrum in this image.")
+                    st.markdown("#### 🦴 Sacral disc (L5/S1)")
+                    if sacral_discs:
+                        for d in sacral_discs:
+                            disc_card(d)
+                    else:
+                        st.caption("The sacral disc (L5/S1) was not found in this image.")
                     with st.expander("Show the technical scores"):
                         st.dataframe(findings_table(disc_res), use_container_width=True)
                         st.caption("Percent = the model's score for each finding; an arrow means it passed that finding's cut-off.")
