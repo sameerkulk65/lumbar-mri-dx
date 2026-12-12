@@ -72,6 +72,6 @@ def spine_diagram_html(res):
         rows.append(vert("Sacrum" if bottom_v.startswith("S") else bottom_v))
     legend = "".join(f'<span style="display:inline-block;width:12px;height:12px;background:{c};border-radius:3px;margin:0 4px 0 10px"></span>{html.escape(t)}'
                      for t, c in (("healthy", COLORS["Normal"]), ("bulge", COLORS["Bulging"]), ("worn", COLORS["Degenerated"]),
-                                  ("thin", COLORS["Thinning"]), ("herniation?", COLORS["Herniated"])))
+                                  ("thin", COLORS["Thinning"]), ("herniated", COLORS["Herniated"])))
     return (f'<div style="max-width:240px">{"".join(rows)}</div>'
             f'<div style="font-size:12px;color:#555;margin-top:8px">{legend}</div>')
