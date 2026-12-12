@@ -1,0 +1,20 @@
+other__patient_101_t2.png: true at L5/S1, L4/L5, L3/L4, L2/L3, L1/L2
+herniated__patient_107_t2.png: true at L5/S1, L4/L5, L3/L4, L2/L3, L1/L2
+other__patient_11_t2.png: true at L5/S1, L4/L5, L3/L4, L2/L3, L1/L2
+other__patient_112_t2.png: true at L5/S1
+other__patient_115_t2.png: true at L4/L5, L3/L4, L2/L3
+other__patient_118_t2.png: true at L5/S1, L4/L5, L3/L4, L2/L3
+other__patient_129_t2.png: true at L5/S1, L4/L5, L3/L4, L2/L3
+other__patient_136_t2.png: true at L5/S1, L4/L5, L3/L4, L2/L3, L1/L2
+herniated__patient_140_t2.png: true at L5/S1, L4/L5, L3/L4, L2/L3, L1/L2
+other__patient_145_t2.png: true at L5/S1, L4/L5, L3/L4, L2/L3, L1/L2
+other__patient_152_t2.png: true at L5/S1, L4/L5, L3/L4, L2/L3, L1/L2
+other__patient_161_t2.png: true at L5/S1, L4/L5, L3/L4, L2/L3, L1/L2
+herniated__patient_168_t2.png: true at L5/S1
+herniated__patient_172_t2.png: true at L5/S1, L4/L5, L3/L4, L1/L2
+herniated__patient_177_t2.png: true at L5/S1, L4/L5, L3/L4, L2/L3, L1/L2
+herniated__patient_257_t2.png: true at L5/S1, L4/L5, L3/L4, L2/L3
+herniated__patient_31_t2.png: true at L5/S1, L4/L5, L3/L4, L2/L3, L1/L2
+herniated__patient_59_t2.png: true at L5/S1, L4/L5, L3/L4, L2/L3, L1/L2
+herniated__patient_75_t2.png: true at L5/S1, L4/L5
+herniated__patient_93_t2.png: true at L5/S1, L4/L5, L3/L4, L2/L3, L1/L2
