@@ -576,21 +576,17 @@ if uploaded is not None:
                                    "so they may be wrong if L5/S1 is not visible.")
                 with st.expander("What does this mean?"):
                     st.markdown(
-                        "Each disc is found automatically, cropped and graded on its own for four independent "
-                        "findings: **Herniation**, **Narrowing (thinning)**, **Bulging** and **Degeneration** "
-                        "(Pfirrmann grade 3 or higher). The percentage is the model's score for that finding; an arrow "
-                        "means it passed the decision threshold. **Summary** picks one label by priority "
-                        "(Herniated, Thinning, Bulging, Degenerated, Normal).\n\n"
-                        "Levels are assigned by **counting discs from the bottom of the image** (first = L5/S1), which "
-                        "is only right if the slice is upright and L5/S1 is visible. Trained on SPIDER (expert-graded "
-                        "gradings, 177 training patients); tested only on 39 other SPIDER patients from the same "
-                        "hospitals. Measured on those 39 patients (AUC): Degeneration 0.89, Herniation 0.80, Thinning 0.84, Bulging 0.80. "
-                        "Levels were correct for roughly 83-93% of discs.\n\n"
-                        "**Herniation is a screening flag, not a diagnosis.** Only about 5% of discs in the data were herniated, "
-                        "so the estimate is uncertain. On a held-out half it caught about 3 in 4 herniated discs, but only about "
-                        "1 in 5 flagged discs was truly herniated, so expect false alarms. "
-                        "**Osteophyte is not assessed on MRI** (no open MRI data labels it). "
-                        "Research prototype, not for clinical use.")
+                        "Each disc is found automatically and checked on its own for four things: "
+                        "**Herniation** (disc pushing out), **Thinning** (disc space narrower than normal), "
+                        "**Bulging** (disc swelling outward) and **Degeneration** (wear or drying out). "
+                        "Each disc card shows the most important finding first, in this order: "
+                        "Herniated, Thinning, Bulging, Degenerated, Normal.\n\n"
+                        "Disc names (L1/L2 ... L5/S1) are worked out by **counting up from the bottom of the image**, "
+                        "so the picture should be upright with the lowest disc (L5/S1) visible.\n\n"
+                        "**Herniation is a screening flag, not a diagnosis.** It can raise false alarms, "
+                        "so a doctor must confirm it. "
+                        "Osteophytes (bone spurs) are only checked on X-ray images, not on MRI. "
+                        "Screening tool only, not a medical diagnosis.")
 
         # GRADCAM
         if run_gradcam:
