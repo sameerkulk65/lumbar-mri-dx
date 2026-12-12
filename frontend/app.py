@@ -337,9 +337,6 @@ if uploaded is not None:
         c2.metric("Osteophytes found", len(found))
         for i, d in enumerate(found, 1):
             c2.write(f"{i}. confidence {d['conf']:.0%}")
-        st.caption("X-ray only. Trained on a small public spine X-ray set (about 360 images; osteophyte AP50 about 0.70 on "
-                   "102 validation images, which were also used to choose the best epoch). Spine region is not restricted to "
-                   "the lumbar spine. Research prototype, not for clinical use.")
         st.stop()
     img_rgb = load_uploaded_image(uploaded)
     if img_rgb is None:
