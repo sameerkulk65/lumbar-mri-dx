@@ -252,14 +252,16 @@ with st.sidebar:
                           help="Osteophyte detection works on spine X-rays only (no open MRI data labels it). "
                                "Choose X-ray to run that detector instead of the MRI models.")
     st.subheader("Analysis Options")
+    show_advanced = st.checkbox("Show advanced technical results (percentages)", value=False,
+                                help="The original whole-image model tables with grades and confidence percentages. Off keeps the page simple.")
     run_morphology = st.checkbox("Disc morphology", value=True,
                                   help="Normal/Degenerated/Bulging/Herniated/Thinning/Osteophyte "
                                        "for L3/L4, L4/L5 (lumbar) and L5/S1 (sacral).")
     run_discs = st.checkbox("Per-disc analysis (experimental)", value=True,
                             help="Finds each disc, crops it and grades Herniation / Thinning / Bulging / "
                                  "Degeneration. Needs the exported per-disc models (see README / report).")
-    run_gradcam = st.checkbox("GradCAM++ heatmap", value=True)
-    run_uncertainty = st.checkbox("Uncertainty analysis", value=True)
+    run_gradcam = st.checkbox("GradCAM++ heatmap", value=False)
+    run_uncertainty = st.checkbox("Uncertainty analysis", value=False)
     mc_passes = st.slider("MC-Dropout passes", 5, 30, 5,
                            help="More passes = smoother uncertainty estimate but slower (roughly 1s/pass on CPU).")
     st.subheader("GradCAM Target")
@@ -396,82 +398,84 @@ if uploaded is not None:
             nor = sum(1 for k in keys if findings.get(k, {}).get("grade") == "Normal/Mild")
             return sev, mod, nor, len(keys)
 
-        st.caption(
-            "💡 **Confidence** (in parentheses) is the model's own certainty in its "
-            "predicted grade -- the probability it assigned to that answer versus "
-            "the alternatives. It reflects how sure the model felt, not a "
-            "verified-correct diagnosis."
-        )
+        if show_advanced:
+            st.caption(
+                "💡 **Confidence** (in parentheses) is the model's own certainty in its "
+                "predicted grade -- the probability it assigned to that answer versus "
+                "the alternatives. It reflects how sure the model felt, not a "
+                "verified-correct diagnosis."
+            )
 
-        # PART 1: LUMBAR
-        section_header("🦵", "Lumbar (L1/L2 - L4/L5)", "blue")
-        sev, mod, nor, total = region_counts(LUMBAR_LEVELS)
-        m1, m2, m3, m4 = st.columns(4)
-        stat_card(m1, "Total findings", total, "indigo")
-        stat_card(m2, "Severe",   sev, "red")
-        stat_card(m3, "Moderate", mod, "amber")
-        stat_card(m4, "Normal",   nor, "green")
-        st.dataframe(
-            build_findings_df(LUMBAR_LEVELS).style.map(color_grade),
-            use_container_width=True)
+            # PART 1: LUMBAR
+            section_header("🦵", "Lumbar (L1/L2 - L4/L5)", "blue")
+            sev, mod, nor, total = region_counts(LUMBAR_LEVELS)
+            m1, m2, m3, m4 = st.columns(4)
+            stat_card(m1, "Total findings", total, "indigo")
+            stat_card(m2, "Severe",   sev, "red")
+            stat_card(m3, "Moderate", mod, "amber")
+            stat_card(m4, "Normal",   nor, "green")
+            st.dataframe(
+                build_findings_df(LUMBAR_LEVELS).style.map(color_grade),
+                use_container_width=True)
 
-        # PART 2: SACRAL
-        st.divider()
-        section_header("🦴", "Sacral (L5/S1)", "blue")
-        sev, mod, nor, total = region_counts(SACRAL_LEVELS)
-        m1, m2, m3, m4 = st.columns(4)
-        stat_card(m1, "Total findings", total, "indigo")
-        stat_card(m2, "Severe",   sev, "red")
-        stat_card(m3, "Moderate", mod, "amber")
-        stat_card(m4, "Normal",   nor, "green")
-        st.dataframe(
-            build_findings_df(SACRAL_LEVELS).style.map(color_grade),
-            use_container_width=True)
-        st.caption("L5/S1 is the \"sacral\" level per the project brief -- "
-                   "the sacrum is a single fused bone with no discs of its "
-                   "own beyond the L5/S1 junction.")
-
-        # PART 3: DISC MORPHOLOGY
-        if run_morphology:
+            # PART 2: SACRAL
             st.divider()
-            section_header("🧬", "Disc Morphology", "violet")
-            all_morph_levels = LUMBAR_MORPH_LEVELS + SACRAL_MORPH_LEVELS
-            region_morph = {lvl: morphology[lvl] for lvl in all_morph_levels if lvl in morphology}
-            if region_morph:
-                morph_cols = st.columns(len(region_morph))
-                morph_palette = ["indigo", "violet", "pink"]
-                for i, (level, info) in enumerate(region_morph.items()):
-                    stat_card(
-                        morph_cols[i],
-                        level,
-                        "{} ({:.0f}%)".format(info["type"], info["confidence"] * 100),
-                        morph_palette[i % len(morph_palette)],
-                    )
-                morph_df = pd.DataFrame([
-                    {"Level": level, "Type": info["type"],
-                     "Confidence": "{:.0f}%".format(info["confidence"] * 100)}
-                    for level, info in region_morph.items()
-                ]).set_index("Level")
-                st.dataframe(morph_df.style.map(color_morph, subset=["Type"]),
-                             use_container_width=True)
-                with st.expander("What do these mean?"):
-                    st.markdown(
-                        "**Disc Morphology** classifies each disc into one of six "
-                        "structural categories -- a different question from Clinical "
-                        "Findings' severity grade (\"how bad is it?\" vs \"what kind "
-                        "of change is it?\"):\n"
-                        "- **Normal** -- structurally healthy\n"
-                        "- **Degenerated** -- wear/breakdown, an early sign of disc aging\n"
-                        "- **Bulging** -- the disc has expanded outward beyond its normal boundary\n"
-                        "- **Herniated** -- disc material has pushed through a tear in its outer wall\n"
-                        "- **Thinning** -- loss of disc height/volume\n"
-                        "- **Disc Degeneration with Osteophyte formation** -- degeneration "
-                        "plus bone spurs forming at the disc edges\n\n"
-                        "The **percentage** is the model's confidence in its chosen "
-                        "category -- the share of its total probability placed on that "
-                        "one answer out of the six options. It reflects how sure the "
-                        "model felt, not a measured severity or a guarantee of correctness."
-                    )
+            section_header("🦴", "Sacral (L5/S1)", "blue")
+            sev, mod, nor, total = region_counts(SACRAL_LEVELS)
+            m1, m2, m3, m4 = st.columns(4)
+            stat_card(m1, "Total findings", total, "indigo")
+            stat_card(m2, "Severe",   sev, "red")
+            stat_card(m3, "Moderate", mod, "amber")
+            stat_card(m4, "Normal",   nor, "green")
+            st.dataframe(
+                build_findings_df(SACRAL_LEVELS).style.map(color_grade),
+                use_container_width=True)
+            st.caption("L5/S1 is the \"sacral\" level per the project brief -- "
+                       "the sacrum is a single fused bone with no discs of its "
+                       "own beyond the L5/S1 junction.")
+
+            # PART 3: DISC MORPHOLOGY
+            if run_morphology:
+                st.divider()
+                section_header("🧬", "Disc Morphology", "violet")
+                all_morph_levels = LUMBAR_MORPH_LEVELS + SACRAL_MORPH_LEVELS
+                region_morph = {lvl: morphology[lvl] for lvl in all_morph_levels if lvl in morphology}
+                if region_morph:
+                    morph_cols = st.columns(len(region_morph))
+                    morph_palette = ["indigo", "violet", "pink"]
+                    for i, (level, info) in enumerate(region_morph.items()):
+                        stat_card(
+                            morph_cols[i],
+                            level,
+                            "{} ({:.0f}%)".format(info["type"], info["confidence"] * 100),
+                            morph_palette[i % len(morph_palette)],
+                        )
+                    morph_df = pd.DataFrame([
+                        {"Level": level, "Type": info["type"],
+                         "Confidence": "{:.0f}%".format(info["confidence"] * 100)}
+                        for level, info in region_morph.items()
+                    ]).set_index("Level")
+                    st.dataframe(morph_df.style.map(color_morph, subset=["Type"]),
+                                 use_container_width=True)
+                    with st.expander("What do these mean?"):
+                        st.markdown(
+                            "**Disc Morphology** classifies each disc into one of six "
+                            "structural categories -- a different question from Clinical "
+                            "Findings' severity grade (\"how bad is it?\" vs \"what kind "
+                            "of change is it?\"):\n"
+                            "- **Normal** -- structurally healthy\n"
+                            "- **Degenerated** -- wear/breakdown, an early sign of disc aging\n"
+                            "- **Bulging** -- the disc has expanded outward beyond its normal boundary\n"
+                            "- **Herniated** -- disc material has pushed through a tear in its outer wall\n"
+                            "- **Thinning** -- loss of disc height/volume\n"
+                            "- **Disc Degeneration with Osteophyte formation** -- degeneration "
+                            "plus bone spurs forming at the disc edges\n\n"
+                            "The **percentage** is the model's confidence in its chosen "
+                            "category -- the share of its total probability placed on that "
+                            "one answer out of the six options. It reflects how sure the "
+                            "model felt, not a measured severity or a guarantee of correctness."
+                        )
+
 
         # PER-DISC ANALYSIS (experimental)
         if run_discs:
