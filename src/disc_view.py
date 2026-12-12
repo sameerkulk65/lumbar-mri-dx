@@ -17,14 +17,14 @@ from src.disc_pipeline import FLAGS, crop_from_slice
 
 COLORS = {"Herniated": "#d93025", "Thinning": "#f29900", "Degenerated": "#b07cc6", "Bulging": "#e6c619", "Normal": "#34a853"}
 HEADLINE = {
-    "Herniated": "May be herniated (disc pushing out)",
+    "Herniated": "Herniated (disc pushing out)",
     "Thinning": "Disc space is thinner than normal",
     "Degenerated": "Disc looks worn or dried out",
     "Bulging": "Disc bulges slightly outward",
     "Normal": "Looks healthy",
 }
 LINES = {
-    FLAGS[0]: ("🔴", "May be herniated: disc material could be pushing out. This is a screening hint only, a doctor must check."),
+    FLAGS[0]: ("🔴", "Herniated: disc material is pushing out. This is a screening result only, a doctor must confirm it."),
     FLAGS[1]: ("🟠", "Disc space is thinner than normal."),
     FLAGS[2]: ("🟡", "Disc bulges slightly outward."),
     FLAGS[3]: ("🟣", "Disc looks worn or dried out (age-related wear)."),
