@@ -37,5 +37,5 @@ def detect(model, gray_or_bgr, conf=0.25):
         x0, y0, x1, y1 = [int(v) for v in b.xyxy[0].tolist()]; c = float(b.conf)
         found.append(dict(conf=c, box=(x0, y0, x1, y1)))
         cv2.rectangle(out, (x0, y0), (x1, y1), (230, 60, 60), 2)
-        cv2.putText(out, f"osteophyte {c:.2f}", (x0, max(12, y0 - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (230, 60, 60), 1, cv2.LINE_AA)
+        cv2.putText(out, "Osteophyte", (x0, max(12, y0 - 4)), cv2.FONT_HERSHEY_SIMPLEX, 0.5, (230, 60, 60), 1, cv2.LINE_AA)
     return out, sorted(found, key=lambda d: -d["conf"])

@@ -326,7 +326,7 @@ if uploaded is not None:
         if xmodel is None:
             st.info("X-ray model not installed (expected outputs/exports/osteophyte_xray_best.pt).")
             st.stop()
-        xconf = st.slider("Detection confidence", 0.05, 0.9, 0.25, 0.05)
+        xconf = 0.25
         raw = cv2.imdecode(np.frombuffer(uploaded.getvalue(), np.uint8), cv2.IMREAD_GRAYSCALE)
         if raw is None:
             st.error("Could not read image. Please upload a valid JPG or PNG.")
@@ -334,9 +334,12 @@ if uploaded is not None:
         shown, found = xray_osteophyte.detect(xmodel, raw, xconf)
         c1, c2 = st.columns([2, 1])
         c1.image(shown, caption="Detected osteophytes", use_container_width=True)
-        c2.metric("Osteophytes found", len(found))
-        for i, d in enumerate(found, 1):
-            c2.write(f"{i}. confidence {d['conf']:.0%}")
+        if found:
+            c2.error("Osteophyte (bone spur) found: {}".format(len(found)))
+            for i in range(1, len(found) + 1):
+                c2.write(f"🔴 Osteophyte {i}")
+        else:
+            c2.success("No osteophyte found.")
         st.stop()
     img_rgb = load_uploaded_image(uploaded)
     if img_rgb is None:
